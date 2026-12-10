@@ -46,7 +46,7 @@
         </div>
         <div class="chart-container">
           <div class="bar-chart">
-            <div class="y-axis">
+            <div class="y-axis y-axis-revenue">
               <span>{{ currencySymbol }}{{ maxRevenueValue }}K</span>
               <span>{{ currencySymbol }}{{ Math.round(maxRevenueValue * 0.75) }}K</span>
               <span>{{ currencySymbol }}{{ Math.round(maxRevenueValue * 0.5) }}K</span>
@@ -583,8 +583,26 @@ export default {
   gap: 6px;
   justify-content: center;
   align-items: flex-end;
-  height: 100%;
-  padding-bottom: 2rem;
+  /* Fill the space above the month label so bars start exactly at the zero line */
+  flex: 1;
+  min-height: 0;
+}
+
+/* Fixed label height so the y-axis can reserve the same space below its $0 line */
+.bar-group-revenue .bar-label {
+  height: 1.5rem;
+  margin-top: 0;
+  padding-top: 0.5rem;
+  box-sizing: border-box;
+}
+
+.y-axis-revenue {
+  padding-bottom: 1.5rem;
+}
+
+/* Centre the $0 label on the baseline instead of sitting above it */
+.y-axis-revenue span:last-child {
+  transform: translateY(50%);
 }
 
 .revenue-bar, .cost-bar {

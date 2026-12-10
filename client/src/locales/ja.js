@@ -175,6 +175,7 @@ export default {
     stableDemand: '需要安定',
     decreasingDemand: '需要減少',
     itemsCount: '{count}件',
+    itemCountOne: '{count}件',
     more: 'さらに...',
     demandForecasts: '需要予測',
     table: {
@@ -309,6 +310,42 @@ export default {
     english: 'English',
     japanese: '日本語',
     selectLanguage: '言語を選択'
+  },
+
+  // 発注書
+  purchaseOrder: {
+    createPO: '発注書作成',
+    viewPO: '発注書を見る',
+    createTitle: '発注書の作成',
+    viewTitle: '発注書',
+    item: '品目',
+    shortage: '不足数',
+    supplierName: '仕入先名',
+    quantity: '数量',
+    unitCost: '単価',
+    expectedDelivery: '納期予定日',
+    notes: '備考(任意)',
+    notesLabel: '備考',
+    total: '合計',
+    poNumber: '発注番号',
+    status: 'ステータス',
+    createdDate: '作成日',
+    submit: '発注書を作成',
+    saving: '保存中...',
+    noNotes: 'なし',
+    errors: {
+      supplierRequired: '仕入先名は必須です',
+      quantityInvalid: '数量は1以上の整数で入力してください',
+      unitCostInvalid: '単価は0以上で入力してください',
+      dateRequired: '納期予定日は必須です',
+      generic: '発注書の作成に失敗しました'
+    },
+    statuses: {
+      pending: '保留中',
+      ordered: '発注済み',
+      received: '入荷済み',
+      cancelled: 'キャンセル'
+    }
   },
 
   // Common
