@@ -1,7 +1,8 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from typing import List, Optional
-from pydantic import BaseModel
+from datetime import date
+from typing import List, Literal, Optional
+from pydantic import BaseModel, Field, field_validator
 from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders
 
 app = FastAPI(title="Factory Inventory Management System")
@@ -90,17 +91,6 @@ class DemandForecast(BaseModel):
     trend: str
     period: str
 
-class BacklogItem(BaseModel):
-    id: str
-    order_id: str
-    item_sku: str
-    item_name: str
-    quantity_needed: int
-    quantity_available: int
-    days_delayed: int
-    priority: str
-    has_purchase_order: Optional[bool] = False
-
 class PurchaseOrder(BaseModel):
     id: str
     backlog_item_id: str
@@ -112,13 +102,74 @@ class PurchaseOrder(BaseModel):
     created_date: str
     notes: Optional[str] = None
 
+class BacklogItem(BaseModel):
+    id: str
+    order_id: str
+    item_sku: str
+    item_name: str
+    quantity_needed: int
+    quantity_available: int
+    days_delayed: int
+    priority: str
+    has_purchase_order: Optional[bool] = False
+    # The Dashboard switches "Create PO" to "View PO" on purchase_order_id and
+    # reads the PO details from purchase_order, so both must survive a reload.
+    purchase_order_id: Optional[str] = None
+    purchase_order: Optional[PurchaseOrder] = None
+
 class CreatePurchaseOrderRequest(BaseModel):
     backlog_item_id: str
-    supplier_name: str
-    quantity: int
-    unit_cost: float
+    supplier_name: str = Field(min_length=1)
+    quantity: int = Field(gt=0)
+    unit_cost: float = Field(ge=0)
     expected_delivery_date: str
     notes: Optional[str] = None
+
+    @field_validator("supplier_name")
+    @classmethod
+    def supplier_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("supplier_name must not be blank")
+        return value.strip()
+
+    @field_validator("expected_delivery_date")
+    @classmethod
+    def delivery_date_is_iso(cls, value: str) -> str:
+        # Reject anything that is not a real calendar date in YYYY-MM-DD form.
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            raise ValueError("expected_delivery_date must be a valid date in YYYY-MM-DD format")
+        return value
+
+class Task(BaseModel):
+    id: str
+    title: str
+    priority: Literal["high", "medium", "low"]
+    # camelCase to match the task objects the frontend already uses.
+    dueDate: str
+    status: Literal["pending", "completed"]
+
+class CreateTaskRequest(BaseModel):
+    title: str = Field(min_length=1)
+    priority: Literal["high", "medium", "low"] = "medium"
+    dueDate: str
+
+    @field_validator("title")
+    @classmethod
+    def title_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("title must not be blank")
+        return value.strip()
+
+    @field_validator("dueDate")
+    @classmethod
+    def due_date_is_iso(cls, value: str) -> str:
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            raise ValueError("dueDate must be a valid date in YYYY-MM-DD format")
+        return value
 
 # API endpoints
 @app.get("/")
@@ -173,9 +224,11 @@ def get_backlog():
     result = []
     for item in backlog_items:
         item_dict = dict(item)
-        # Check if this backlog item has a purchase order
-        has_po = any(po["backlog_item_id"] == item["id"] for po in purchase_orders)
-        item_dict["has_purchase_order"] = has_po
+        # Attach the item's purchase order, if one has been raised
+        po = next((po for po in purchase_orders if po["backlog_item_id"] == item["id"]), None)
+        item_dict["has_purchase_order"] = po is not None
+        item_dict["purchase_order_id"] = po["id"] if po else None
+        item_dict["purchase_order"] = po
         result.append(item_dict)
     return result
 
@@ -303,6 +356,92 @@ def get_monthly_trends():
     result = list(months.values())
     result.sort(key=lambda x: x['month'])
     return result
+
+# A counter rather than len(purchase_orders) + 1, so ids stay unique if seed
+# POs are added to purchase_orders.json or deletion is added later.
+_next_po_number = len(purchase_orders) + 1
+
+@app.get("/api/purchase-orders", response_model=List[PurchaseOrder])
+def get_purchase_orders():
+    """Get all purchase orders raised against backlog items."""
+    return purchase_orders
+
+@app.post("/api/purchase-orders", response_model=PurchaseOrder, status_code=201)
+def create_purchase_order(request: CreatePurchaseOrderRequest):
+    """Raise a purchase order for a backlog item (in memory, lost on restart)."""
+    global _next_po_number
+    backlog_item = next((item for item in backlog_items if item["id"] == request.backlog_item_id), None)
+    if not backlog_item:
+        raise HTTPException(status_code=404, detail=f"Backlog item {request.backlog_item_id} not found")
+
+    # One PO per backlog item: the Dashboard shows a single "View PO" per row.
+    # The message is shown to users in the PO form, so name the SKU, not the internal id.
+    if any(po["backlog_item_id"] == request.backlog_item_id for po in purchase_orders):
+        raise HTTPException(
+            status_code=409,
+            detail=f"{backlog_item['item_sku']} already has a purchase order"
+        )
+
+    purchase_order = {
+        "id": f"PO-{_next_po_number:04d}",
+        "backlog_item_id": request.backlog_item_id,
+        "supplier_name": request.supplier_name,
+        "quantity": request.quantity,
+        "unit_cost": request.unit_cost,
+        "expected_delivery_date": request.expected_delivery_date,
+        "status": "pending",
+        "created_date": date.today().isoformat(),
+        "notes": request.notes,
+    }
+    _next_po_number += 1
+    purchase_orders.append(purchase_order)
+    return purchase_order
+
+# Tasks created through the API, held in memory. The user's demo tasks live in
+# the frontend (useAuth.js); the app shows both lists merged.
+tasks: List[dict] = []
+_next_task_number = 1
+
+def _find_task(task_id: str) -> dict:
+    task = next((t for t in tasks if t["id"] == task_id), None)
+    if not task:
+        raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
+    return task
+
+@app.get("/api/tasks", response_model=List[Task])
+def get_tasks():
+    """Get all tasks created through the API, newest first."""
+    return tasks
+
+@app.post("/api/tasks", response_model=Task, status_code=201)
+def create_task(request: CreateTaskRequest):
+    """Create a task."""
+    global _next_task_number
+    # String ids prefixed "task-" so they can never collide with the numeric
+    # ids of the frontend's demo tasks, which App.vue checks first on delete.
+    task = {
+        "id": f"task-{_next_task_number}",
+        "title": request.title,
+        "priority": request.priority,
+        "dueDate": request.dueDate,
+        "status": "pending",
+    }
+    _next_task_number += 1
+    tasks.insert(0, task)
+    return task
+
+@app.patch("/api/tasks/{task_id}", response_model=Task)
+def toggle_task(task_id: str):
+    """Toggle a task between pending and completed."""
+    task = _find_task(task_id)
+    task["status"] = "completed" if task["status"] == "pending" else "pending"
+    return task
+
+@app.delete("/api/tasks/{task_id}", status_code=204)
+def delete_task(task_id: str):
+    """Delete a task."""
+    task = _find_task(task_id)
+    tasks.remove(task)
 
 if __name__ == "__main__":
     import uvicorn
