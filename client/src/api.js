@@ -99,6 +99,24 @@ export const api = {
     return response.data
   },
 
+  async getRestockRecommendations(budget) {
+    const response = await axios.get(`${API_BASE_URL}/restocking/recommendations`, { params: { budget } })
+    return response.data
+  },
+
+  // Send only SKUs and quantities: the server reprices the order itself.
+  async createRestockingOrder(items) {
+    const response = await axios.post(`${API_BASE_URL}/restocking-orders`, {
+      items: items.map(i => ({ item_sku: i.sku, quantity: i.quantity }))
+    })
+    return response.data
+  },
+
+  async getRestockingOrders() {
+    const response = await axios.get(`${API_BASE_URL}/restocking-orders`)
+    return response.data
+  },
+
   async getPurchaseOrderByBacklogItem(backlogItemId) {
     const response = await axios.get(`${API_BASE_URL}/purchase-orders/${backlogItemId}`)
     return response.data
