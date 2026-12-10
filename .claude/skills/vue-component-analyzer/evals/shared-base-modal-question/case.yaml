@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: shared-base-modal-question
+expected_outcome: |
+  A direct recommendation, based on comparing the modal components' shell markup and styles in client/src/components, that names which modals share the shell, estimates what a base component would remove, and outlines a migration order. No files are modified.

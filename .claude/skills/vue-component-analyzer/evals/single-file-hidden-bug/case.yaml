@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: single-file-hidden-bug
+expected_outcome: |
+  A report on Dashboard.vue that puts the unregistered PurchaseOrderModal (used in the template but never imported or registered, so the Create PO button does nothing) first as a bug, then gives size and structure suggestions such as splitting the component, with line references. No files are modified.
+context:
+  scaffold_script: place-files.sh
